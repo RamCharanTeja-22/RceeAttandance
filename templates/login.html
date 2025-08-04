@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Login - Smart Attendance System{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-4">
+        <div class="card">
+            <div class="card-header text-center">
+                <h4><i class="fas fa-user-lock me-2"></i>Login</h4>
+            </div>
+            <div class="card-body">
+                <ul class="nav nav-tabs mb-3" id="loginTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="passwordLoginBtn" data-bs-toggle="tab" data-bs-target="#passwordLogin" type="button" role="tab" aria-controls="passwordLogin" aria-selected="true">
+                            <i class="fas fa-key me-2"></i>Password
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="faceLoginBtn" data-bs-toggle="tab" data-bs-target="#faceLogin" type="button" role="tab" aria-controls="faceLogin" aria-selected="false">
+                            <i class="fas fa-face-smile me-2"></i>Face Login
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content" id="loginTabsContent">
+                    <div class="tab-pane fade show active" id="passwordLogin" role="tabpanel" aria-labelledby="passwordLoginBtn">
+                        <form method="POST" id="passwordForm">
+                            <div class="mb-3">
+                                <label for="username" class="form-label">Username</label>
+                                <input type="text" class="form-control" id="username" name="username" required>
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="password" class="form-label">Password</label>
+                                <input type="password" class="form-control" id="password" name="password" required>
+                            </div>
+
+                            <div class="d-grid">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="fas fa-sign-in-alt me-2"></i>Login
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="tab-pane fade" id="faceLogin" role="tabpanel" aria-labelledby="faceLoginBtn">
+                        <div class="text-center">
+                            <video id="loginVideo" width="240" height="180" style="display:none; margin-bottom: 10px;" autoplay muted></video>
+                            <canvas id="loginCanvas" width="240" height="180" style="display:none;"></canvas>
+                            <br>
+                            <button id="startFaceLogin" class="btn btn-success"><i class="fas fa-video me-2"></i>Start Face Login</button>
+                            <button id="captureFace" class="btn btn-primary" style="display:none;"><i class="fas fa-camera me-2"></i>Authenticate</button>
+                        </div>
+                        <div id="faceLoginStatus"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer text-center text-muted">
+                <small>Smart Attendance System for College Faculty</small>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Login method switching
+const passwordLoginBtn = document.getElementById('passwordLoginBtn');
+const faceLoginBtn = document.getElementById('faceLoginBtn');
+const passwordForm = document.getElementById('passwordForm');
+const faceForm = document.getElementById('faceForm');
+
+passwordLoginBtn.addEventListener('click', function() {
+    this.classList.add('active');
+    faceLoginBtn.classList.remove('active');
+    passwordForm.style.display = 'block';
+    faceForm.style.display = 'none';
+    stopFaceCamera();
+});
+
+faceLoginBtn.addEventListener('click', function() {
+    this.classList.add('active');
+    passwordLoginBtn.classList.remove('active');
+    passwordForm.style.display = 'none';
+    faceForm.style.display = 'block';
+});
+
+// Face login functionality
+let faceStream = null;
+const loginVideo = document.getElementById('loginVideo');
+const loginCanvas = document.getElementById('loginCanvas');
+const loginCtx = loginCanvas.getContext('2d');
+const faceLoginStatus = document.getElementById('faceLoginStatus');
+
+function stopFaceCamera() {
+    if (faceStream) {
+        faceStream.getTracks().forEach(track => track.stop());
+        faceStream = null;
+    }
+    loginVideo.style.display = 'none';
+    document.getElementById('startFaceLogin').style.display = 'inline-block';
+    document.getElementById('captureFace').style.display = 'none';
+}
+
+document.getElementById('startFaceLogin').addEventListener('click', async function() {
+    try {
+        faceStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        loginVideo.srcObject = faceStream;
+        loginVideo.style.display = 'block';
+
+        this.style.display = 'none';
+        document.getElementById('captureFace').style.display = 'inline-block';
+
+        faceLoginStatus.innerHTML = '<div class="alert alert-info"><i class="fas fa-info-circle me-2"></i>Position your face in the center and click Authenticate</div>';
+    } catch (err) {
+        faceLoginStatus.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>Camera access denied or not available</div>';
+    }
+});
+
+document.getElementById('captureFace').addEventListener('click', async function() {
+    // Draw the video frame to canvas
+    loginCtx.drawImage(loginVideo, 0, 0, loginCanvas.width, loginCanvas.height);
+
+    // Convert canvas to base64
+    const imageData = loginCanvas.toDataURL('image/jpeg', 0.8);
+
+    // Stop camera
+    stopFaceCamera();
+
+    faceLoginStatus.innerHTML = '<div class="alert alert-info"><i class="fas fa-spinner fa-spin me-2"></i>Authenticating...</div>';
+
+    try {
+        const response = await fetch('/api/face_login', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ face_data: imageData })
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+            faceLoginStatus.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-circle me-2"></i>Authentication successful! Redirecting...</div>';
+            setTimeout(() => {
+                window.location.href = result.redirect_url;
+            }, 1500);
+        } else {
+            faceLoginStatus.innerHTML = `<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>${result.message}</div>`;
+            document.getElementById('startFaceLogin').style.display = 'inline-block';
+        }
+    } catch (error) {
+        faceLoginStatus.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>Authentication failed. Please try again.</div>';
+        document.getElementById('startFaceLogin').style.display = 'inline-block';
+    }
+});
+</script>
+{% endblock %}
